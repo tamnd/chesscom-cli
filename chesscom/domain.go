@@ -58,18 +58,14 @@ func (Domain) Register(app *kit.App) {
 		Summary: "Fetch player rating stats",
 		Args:    []kit.Arg{{Name: "username", Help: "Chess.com username"}}}, getStats)
 
-	// games: games for a month
+	// games: games for a player (auto-detects most recent month)
 	kit.Handle(app, kit.OpMeta{Name: "games", Group: "content", List: true,
-		Summary: "List games for a player in a given month",
-		Args: []kit.Arg{
-			{Name: "username", Help: "Chess.com username"},
-			{Name: "year", Help: "year (e.g. 2026)"},
-			{Name: "month", Help: "month 1-12"},
-		}}, listGames)
+		Summary: "List recent games for a player",
+		Args:    []kit.Arg{{Name: "username", Help: "Chess.com username"}}}, listGames)
 
 	// leaderboard: leaderboard entries
 	kit.Handle(app, kit.OpMeta{Name: "leaderboard", Group: "content", List: true,
-		Summary: "Fetch leaderboard entries"}, listLeaderboard)
+		Summary: "Fetch top players by category"}, listLeaderboard)
 
 	// country: country info
 	kit.Handle(app, kit.OpMeta{Name: "country", Group: "content", Single: true,
@@ -105,14 +101,14 @@ type playerIn struct {
 
 type gamesIn struct {
 	Username string  `kit:"arg" help:"Chess.com username"`
-	Year     int     `kit:"arg" help:"year e.g. 2026"`
-	Month    int     `kit:"arg" help:"month 1-12"`
-	Limit    int     `kit:"flag,inherit" help:"max games (0=all)"`
+	Month    string  `kit:"flag,inherit" help:"month in YYYY/MM format (default: most recent)"`
+	Limit    int     `kit:"flag,inherit" help:"max games to return (default 10)"`
 	Client   *Client `kit:"inject"`
 }
 
 type leaderboardIn struct {
-	Type   string  `kit:"flag" help:"live_bullet live_blitz live_rapid daily daily960"`
+	Type   string  `kit:"flag" help:"category: rapid, blitz, bullet (default: blitz)"`
+	Limit  int     `kit:"flag,inherit" help:"max entries to return (default 10)"`
 	Client *Client `kit:"inject"`
 }
 
@@ -140,7 +136,11 @@ func getStats(ctx context.Context, in playerIn, emit func(*PlayerStats) error) e
 }
 
 func listGames(ctx context.Context, in gamesIn, emit func(*Game) error) error {
-	games, err := in.Client.GetGames(ctx, in.Username, in.Year, in.Month, in.Limit)
+	limit := in.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	games, err := in.Client.GetGames(ctx, in.Username, in.Month, limit)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -152,12 +152,16 @@ func listGames(ctx context.Context, in gamesIn, emit func(*Game) error) error {
 	return nil
 }
 
-func listLeaderboard(ctx context.Context, in leaderboardIn, emit func(*LeaderEntry) error) error {
+func listLeaderboard(ctx context.Context, in leaderboardIn, emit func(*Leader) error) error {
 	leaderType := in.Type
 	if leaderType == "" {
-		leaderType = "live_bullet"
+		leaderType = "blitz"
 	}
-	entries, err := in.Client.GetLeaderboard(ctx, leaderType)
+	limit := in.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	entries, err := in.Client.GetLeaderboard(ctx, leaderType, limit)
 	if err != nil {
 		return mapErr(err)
 	}
