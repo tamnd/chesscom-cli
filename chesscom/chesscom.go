@@ -20,7 +20,7 @@ import (
 )
 
 // DefaultUserAgent identifies the client to Chess.com.
-const DefaultUserAgent = "chesscom-cli/0.1.0 (github.com/tamnd/chesscom-cli)"
+const DefaultUserAgent = "chesscom-cli/0.1 (tamnd87@gmail.com)"
 
 // Host is the site this client talks to.
 const Host = "api.chess.com"
@@ -42,8 +42,8 @@ func DefaultConfig() Config {
 	return Config{
 		BaseURL:   BaseURL,
 		UserAgent: DefaultUserAgent,
-		Rate:      200 * time.Millisecond,
-		Timeout:   30 * time.Second,
+		Rate:      300 * time.Millisecond,
+		Timeout:   15 * time.Second,
 		Retries:   3,
 	}
 }
@@ -68,58 +68,45 @@ func NewClient(cfg Config) *Client {
 
 // Player is a Chess.com player profile.
 type Player struct {
-	Username    string `json:"username"`
-	Title       string `json:"title,omitempty"`
-	URL         string `json:"url"`
-	CountryCode string `json:"country_code,omitempty"`
-	Location    string `json:"location,omitempty"`
-	Followers   int    `json:"followers"`
-	PlayerID    int    `json:"player_id"`
-	Status      string `json:"status,omitempty"`
-	Joined      int64  `json:"joined,omitempty"`
-	LastOnline  int64  `json:"last_online,omitempty"`
+	Username  string `kit:"id" json:"username"`
+	Name      string `json:"name"`
+	Title     string `json:"title,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Country   string `json:"country,omitempty"` // ISO code e.g. "US"
+	Followers int    `json:"followers"`
+	URL       string `json:"url"`
 }
 
 // PlayerStats holds rating info for a Chess.com player.
 type PlayerStats struct {
-	Username     string `json:"username"`
-	BulletRating int    `json:"bullet_rating,omitempty"`
-	BlitzRating  int    `json:"blitz_rating,omitempty"`
-	RapidRating  int    `json:"rapid_rating,omitempty"`
-	DailyRating  int    `json:"daily_rating,omitempty"`
-	BulletWins   int    `json:"bullet_wins,omitempty"`
-	BulletLosses int    `json:"bullet_losses,omitempty"`
-	BulletDraws  int    `json:"bullet_draws,omitempty"`
-	BlitzWins    int    `json:"blitz_wins,omitempty"`
-	BlitzLosses  int    `json:"blitz_losses,omitempty"`
-	BlitzDraws   int    `json:"blitz_draws,omitempty"`
-	RapidWins    int    `json:"rapid_wins,omitempty"`
-	RapidLosses  int    `json:"rapid_losses,omitempty"`
-	RapidDraws   int    `json:"rapid_draws,omitempty"`
+	Username      string `kit:"id" json:"username"`
+	RapidRating   int    `json:"rapid_rating,omitempty"`
+	BlitzRating   int    `json:"blitz_rating,omitempty"`
+	BulletRating  int    `json:"bullet_rating,omitempty"`
+	TacticsRating int    `json:"tactics_rating,omitempty"`
+	RapidWins     int    `json:"rapid_wins,omitempty"`
+	BlitzWins     int    `json:"blitz_wins,omitempty"`
+	BulletWins    int    `json:"bullet_wins,omitempty"`
 }
 
 // Game is one Chess.com game.
 type Game struct {
-	URL           string `json:"url"`
-	TimeControl   string `json:"time_control"`
-	EndTime       int64  `json:"end_time"`
-	WhiteUsername string `json:"white_username"`
-	BlackUsername string `json:"black_username"`
-	WhiteResult   string `json:"white_result"`
-	BlackResult   string `json:"black_result"`
-	WhiteRating   int    `json:"white_rating"`
-	BlackRating   int    `json:"black_rating"`
-	PGN           string `json:"pgn,omitempty"`
+	URL         string `kit:"id" json:"url"`
+	White       string `json:"white"`
+	WhiteRating int    `json:"white_rating"`
+	Black       string `json:"black"`
+	BlackRating int    `json:"black_rating"`
+	Result      string `json:"result"`     // white.result
+	TimeClass   string `json:"time_class"`
+	Rated       bool   `json:"rated"`
+	EndTime     int64  `json:"end_time"`
 }
 
-// LeaderEntry is one entry from a Chess.com leaderboard.
-type LeaderEntry struct {
-	Rank        int    `json:"rank"`
-	Username    string `json:"username"`
-	Score       int    `json:"score"`
-	Title       string `json:"title,omitempty"`
-	CountryCode string `json:"country_code,omitempty"`
-	URL         string `json:"url,omitempty"`
+// Leader is one entry from a Chess.com leaderboard.
+type Leader struct {
+	Rank     int    `kit:"id" json:"rank"`
+	Username string `json:"username"`
+	Rating   int    `json:"rating"` // = score field
 }
 
 // Country is Chess.com country info.
@@ -133,6 +120,7 @@ type Country struct {
 type apiPlayer struct {
 	URL        string `json:"url"`
 	Username   string `json:"username"`
+	Name       string `json:"name"`
 	PlayerID   int    `json:"player_id"`
 	Title      string `json:"title"`
 	Followers  int    `json:"followers"`
@@ -145,6 +133,7 @@ type apiPlayer struct {
 
 type apiRatingRecord struct {
 	Last   struct{ Rating int `json:"rating"` } `json:"last"`
+	Best   struct{ Rating int `json:"rating"` } `json:"best"`
 	Record struct {
 		Win  int `json:"win"`
 		Loss int `json:"loss"`
@@ -152,11 +141,16 @@ type apiRatingRecord struct {
 	} `json:"record"`
 }
 
+type apiTactics struct {
+	Highest struct{ Rating int `json:"rating"` } `json:"highest"`
+}
+
 type apiPlayerStats struct {
-	Bullet apiRatingRecord `json:"chess_bullet"`
-	Blitz  apiRatingRecord `json:"chess_blitz"`
-	Rapid  apiRatingRecord `json:"chess_rapid"`
-	Daily  apiRatingRecord `json:"chess_daily"`
+	Bullet  apiRatingRecord `json:"chess_bullet"`
+	Blitz   apiRatingRecord `json:"chess_blitz"`
+	Rapid   apiRatingRecord `json:"chess_rapid"`
+	Daily   apiRatingRecord `json:"chess_daily"`
+	Tactics apiTactics      `json:"tactics"`
 }
 
 type apiGameSide struct {
@@ -169,7 +163,9 @@ type apiGame struct {
 	URL         string      `json:"url"`
 	PGN         string      `json:"pgn"`
 	TimeControl string      `json:"time_control"`
+	TimeClass   string      `json:"time_class"`
 	EndTime     int64       `json:"end_time"`
+	Rated       bool        `json:"rated"`
 	White       apiGameSide `json:"white"`
 	Black       apiGameSide `json:"black"`
 }
@@ -178,22 +174,26 @@ type apiGamesResp struct {
 	Games []apiGame `json:"games"`
 }
 
+type apiArchivesResp struct {
+	Archives []string `json:"archives"`
+}
+
 type apiLeaderEntry struct {
 	PlayerID int    `json:"player_id"`
 	Username string `json:"username"`
 	Score    int    `json:"score"`
+	Rank     int    `json:"rank"`
 	Title    string `json:"title"`
 	Country  string `json:"country"`
 	URL      string `json:"url"`
 }
 
 type apiLeaderboards struct {
-	LiveBullet   []apiLeaderEntry `json:"live_bullet"`
-	LiveBlitz    []apiLeaderEntry `json:"live_blitz"`
-	LiveRapid    []apiLeaderEntry `json:"live_rapid"`
-	LiveChess960 []apiLeaderEntry `json:"live_chess960"`
-	Daily        []apiLeaderEntry `json:"daily"`
-	Daily960     []apiLeaderEntry `json:"daily_chess960"`
+	LiveBullet []apiLeaderEntry `json:"live_bullet"`
+	LiveBlitz  []apiLeaderEntry `json:"live_blitz"`
+	LiveRapid  []apiLeaderEntry `json:"live_rapid"`
+	Daily      []apiLeaderEntry `json:"daily"`
+	Daily960   []apiLeaderEntry `json:"daily_chess960"`
 }
 
 type apiCountry struct {
@@ -215,16 +215,13 @@ func (c *Client) GetPlayer(ctx context.Context, username string) (*Player, error
 		return nil, fmt.Errorf("decode player: %w", err)
 	}
 	return &Player{
-		Username:    api.Username,
-		Title:       api.Title,
-		URL:         api.URL,
-		CountryCode: countryCode(api.Country),
-		Location:    api.Location,
-		Followers:   api.Followers,
-		PlayerID:    api.PlayerID,
-		Status:      api.Status,
-		Joined:      api.Joined,
-		LastOnline:  api.LastOnline,
+		Username:  api.Username,
+		Name:      api.Name,
+		Title:     api.Title,
+		URL:       api.URL,
+		Country:   countryCode(api.Country),
+		Followers: api.Followers,
+		Status:    api.Status,
 	}, nil
 }
 
@@ -240,28 +237,34 @@ func (c *Client) GetStats(ctx context.Context, username string) (*PlayerStats, e
 		return nil, fmt.Errorf("decode stats: %w", err)
 	}
 	return &PlayerStats{
-		Username:     username,
-		BulletRating: api.Bullet.Last.Rating,
-		BlitzRating:  api.Blitz.Last.Rating,
-		RapidRating:  api.Rapid.Last.Rating,
-		DailyRating:  api.Daily.Last.Rating,
-		BulletWins:   api.Bullet.Record.Win,
-		BulletLosses: api.Bullet.Record.Loss,
-		BulletDraws:  api.Bullet.Record.Draw,
-		BlitzWins:    api.Blitz.Record.Win,
-		BlitzLosses:  api.Blitz.Record.Loss,
-		BlitzDraws:   api.Blitz.Record.Draw,
-		RapidWins:    api.Rapid.Record.Win,
-		RapidLosses:  api.Rapid.Record.Loss,
-		RapidDraws:   api.Rapid.Record.Draw,
+		Username:      username,
+		BulletRating:  api.Bullet.Last.Rating,
+		BlitzRating:   api.Blitz.Last.Rating,
+		RapidRating:   api.Rapid.Last.Rating,
+		TacticsRating: api.Tactics.Highest.Rating,
+		BulletWins:    api.Bullet.Record.Win,
+		BlitzWins:     api.Blitz.Record.Win,
+		RapidWins:     api.Rapid.Record.Win,
 	}, nil
 }
 
-// GetGames fetches games for a player in a given month.
-func (c *Client) GetGames(ctx context.Context, username string, year, month, limit int) ([]Game, error) {
-	u := fmt.Sprintf("%s/player/%s/games/%04d/%02d",
-		c.cfg.BaseURL, url.PathEscape(strings.ToLower(username)), year, month)
+// GetArchives fetches the list of game archive month URLs for a player.
+func (c *Client) GetArchives(ctx context.Context, username string) ([]string, error) {
+	u := fmt.Sprintf("%s/player/%s/games/archives", c.cfg.BaseURL, url.PathEscape(strings.ToLower(username)))
 	body, err := c.get(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	var resp apiArchivesResp
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("decode archives: %w", err)
+	}
+	return resp.Archives, nil
+}
+
+// GetGamesByURL fetches games from an archive URL directly (e.g. .../games/2026/06).
+func (c *Client) GetGamesByURL(ctx context.Context, archiveURL string, limit int) ([]Game, error) {
+	body, err := c.get(ctx, archiveURL)
 	if err != nil {
 		return nil, err
 	}
@@ -269,29 +272,76 @@ func (c *Client) GetGames(ctx context.Context, username string, year, month, lim
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, fmt.Errorf("decode games: %w", err)
 	}
-	games := make([]Game, 0, len(resp.Games))
-	for _, ag := range resp.Games {
+	raw := resp.Games
+	// take last N games
+	if limit > 0 && len(raw) > limit {
+		raw = raw[len(raw)-limit:]
+	}
+	games := make([]Game, 0, len(raw))
+	for _, ag := range raw {
 		games = append(games, Game{
-			URL:           ag.URL,
-			TimeControl:   ag.TimeControl,
-			EndTime:       ag.EndTime,
-			WhiteUsername: ag.White.Username,
-			BlackUsername: ag.Black.Username,
-			WhiteResult:   ag.White.Result,
-			BlackResult:   ag.Black.Result,
-			WhiteRating:   ag.White.Rating,
-			BlackRating:   ag.Black.Rating,
-			PGN:           ag.PGN,
+			URL:         ag.URL,
+			White:       ag.White.Username,
+			WhiteRating: ag.White.Rating,
+			Black:       ag.Black.Username,
+			BlackRating: ag.Black.Rating,
+			Result:      ag.White.Result,
+			TimeClass:   ag.TimeClass,
+			Rated:       ag.Rated,
+			EndTime:     ag.EndTime,
 		})
-		if limit > 0 && len(games) >= limit {
-			break
-		}
 	}
 	return games, nil
 }
 
-// GetLeaderboard fetches leaderboard entries for the given type.
-func (c *Client) GetLeaderboard(ctx context.Context, leaderType string) ([]LeaderEntry, error) {
+// GetGames fetches games for a player in a given month (YYYY/MM format or "").
+// If month is empty it auto-detects the most recent month from the archives.
+func (c *Client) GetGames(ctx context.Context, username, month string, limit int) ([]Game, error) {
+	var archiveURL string
+	if month == "" {
+		archives, err := c.GetArchives(ctx, username)
+		if err != nil {
+			return nil, err
+		}
+		if len(archives) == 0 {
+			return nil, fmt.Errorf("no game archives found for %s", username)
+		}
+		// Replace the archive URL's base with our configured BaseURL so tests
+		// (and non-standard deployments) stay on the same server.
+		last := archives[len(archives)-1]
+		archiveURL = rebaseURL(last, c.cfg.BaseURL)
+	} else {
+		archiveURL = fmt.Sprintf("%s/player/%s/games/%s",
+			c.cfg.BaseURL, url.PathEscape(strings.ToLower(username)), month)
+	}
+	return c.GetGamesByURL(ctx, archiveURL, limit)
+}
+
+// rebaseURL replaces the scheme+host+prefix of an archive URL with base.
+// e.g. "https://api.chess.com/pub/player/hikaru/games/2026/06", "http://127.0.0.1:PORT"
+//   → "http://127.0.0.1:PORT/player/hikaru/games/2026/06"
+func rebaseURL(archiveURL, base string) string {
+	// strip the /pub prefix from the standard API base
+	const pubPrefix = "/pub"
+	parsed, err := url.Parse(archiveURL)
+	if err != nil {
+		return archiveURL
+	}
+	p := parsed.Path
+	if strings.HasPrefix(p, pubPrefix) {
+		p = p[len(pubPrefix):]
+	}
+	// strip /pub from base too if present
+	b := strings.TrimRight(base, "/")
+	if strings.HasSuffix(b, pubPrefix) {
+		// base already ends with /pub — just append the remaining path
+		return b + p
+	}
+	return b + p
+}
+
+// GetLeaderboard fetches leaderboard entries for the given type (rapid/blitz/bullet).
+func (c *Client) GetLeaderboard(ctx context.Context, leaderType string, limit int) ([]Leader, error) {
 	u := fmt.Sprintf("%s/leaderboards", c.cfg.BaseURL)
 	body, err := c.get(ctx, u)
 	if err != nil {
@@ -303,28 +353,26 @@ func (c *Client) GetLeaderboard(ctx context.Context, leaderType string) ([]Leade
 	}
 	var raw []apiLeaderEntry
 	switch leaderType {
-	case "live_blitz":
-		raw = lb.LiveBlitz
-	case "live_rapid":
+	case "rapid":
 		raw = lb.LiveRapid
-	case "live_chess960":
-		raw = lb.LiveChess960
-	case "daily":
-		raw = lb.Daily
-	case "daily960":
-		raw = lb.Daily960
-	default: // live_bullet
+	case "bullet":
 		raw = lb.LiveBullet
+	default: // blitz
+		raw = lb.LiveBlitz
 	}
-	entries := make([]LeaderEntry, 0, len(raw))
+	if limit > 0 && len(raw) > limit {
+		raw = raw[:limit]
+	}
+	entries := make([]Leader, 0, len(raw))
 	for i, e := range raw {
-		entries = append(entries, LeaderEntry{
-			Rank:        i + 1,
-			Username:    e.Username,
-			Score:       e.Score,
-			Title:       e.Title,
-			CountryCode: countryCode(e.Country),
-			URL:         e.URL,
+		rank := i + 1
+		if e.Rank > 0 {
+			rank = e.Rank
+		}
+		entries = append(entries, Leader{
+			Rank:     rank,
+			Username: e.Username,
+			Rating:   e.Score,
 		})
 	}
 	return entries, nil
@@ -419,93 +467,4 @@ func (c *Client) pace() {
 
 func backoff(attempt int) time.Duration {
 	return min(time.Duration(attempt)*500*time.Millisecond, 5*time.Second)
-}
-
-// --- scaffold compatibility: Page type kept for domain.go ---
-
-// Page is used by the kit domain driver as the URI-addressable resource.
-type Page struct {
-	ID    string `json:"id" kit:"id"`
-	URL   string `json:"url"`
-	Title string `json:"title,omitempty"`
-	Body  string `json:"body,omitempty" kit:"body"`
-}
-
-// GetPage fetches one page by its path.
-func (c *Client) GetPage(ctx context.Context, p string) (*Page, error) {
-	p = strings.Trim(p, "/")
-	u := "https://www.chess.com/" + p
-	body, err := c.get(ctx, u)
-	if err != nil {
-		return nil, err
-	}
-	return &Page{ID: p, URL: u, Title: p, Body: pageText(body)}, nil
-}
-
-// PageLinks is kept for the kit domain driver.
-func (c *Client) PageLinks(ctx context.Context, p string, limit int) ([]*Page, error) {
-	p = strings.Trim(p, "/")
-	body, err := c.get(ctx, "https://www.chess.com/"+p)
-	if err != nil {
-		return nil, err
-	}
-	var out []*Page
-	seen := map[string]bool{}
-	for _, lp := range linkPaths(body) {
-		if seen[lp] {
-			continue
-		}
-		seen[lp] = true
-		out = append(out, &Page{ID: lp, URL: "https://www.chess.com/" + lp})
-		if limit > 0 && len(out) >= limit {
-			break
-		}
-	}
-	return out, nil
-}
-
-func linkPaths(body []byte) []string {
-	var out []string
-	s := string(body)
-	for {
-		i := strings.Index(s, `href="`)
-		if i < 0 {
-			break
-		}
-		s = s[i+6:]
-		j := strings.IndexByte(s, '"')
-		if j < 0 {
-			break
-		}
-		p := s[:j]
-		s = s[j:]
-		if strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "#?:") {
-			p = strings.Trim(p, "/")
-			if p != "" {
-				out = append(out, p)
-			}
-		}
-	}
-	return out
-}
-
-func pageText(body []byte) string {
-	s := string(body)
-	out := make([]byte, 0, len(s))
-	inTag := false
-	for i := 0; i < len(s); i++ {
-		if s[i] == '<' {
-			inTag = true
-		} else if s[i] == '>' {
-			inTag = false
-			out = append(out, ' ')
-		} else if !inTag {
-			out = append(out, s[i])
-		}
-	}
-	r := strings.Join(strings.Fields(string(out)), " ")
-	if len(r) > 500 {
-		r = r[:500]
-	}
-	return r
 }

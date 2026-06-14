@@ -22,6 +22,7 @@ const fakePlayerJSON = `{
   "@id": "https://api.chess.com/pub/player/hikaru",
   "url": "https://www.chess.com/member/hikaru",
   "username": "hikaru",
+  "name": "Hikaru Nakamura",
   "player_id": 15448422,
   "title": "GM",
   "followers": 1395650,
@@ -49,7 +50,19 @@ const fakeStatsJSON = `{
   "chess_daily": {
     "last": {"rating": 2500},
     "record": {"win": 500, "loss": 100, "draw": 50}
+  },
+  "tactics": {
+    "highest": {"rating": 3200}
   }
+}`
+
+// fakeArchivesJSON is a template; %s is replaced with the test server URL.
+const fakeArchivesJSONTmpl = `{
+  "archives": [
+    "%s/pub/player/hikaru/games/2026/04",
+    "%s/pub/player/hikaru/games/2026/05",
+    "%s/pub/player/hikaru/games/2026/06"
+  ]
 }`
 
 const fakeGamesJSON = `{
@@ -58,7 +71,9 @@ const fakeGamesJSON = `{
       "url": "https://www.chess.com/game/live/123",
       "pgn": "[Event \"\"]\n...",
       "time_control": "60",
+      "time_class": "bullet",
       "end_time": 1718000000,
+      "rated": true,
       "white": {"username": "hikaru", "result": "win", "rating": 3443},
       "black": {"username": "opponent", "result": "resigned", "rating": 3200}
     },
@@ -66,7 +81,9 @@ const fakeGamesJSON = `{
       "url": "https://www.chess.com/game/live/456",
       "pgn": "",
       "time_control": "180",
+      "time_class": "blitz",
       "end_time": 1718000100,
+      "rated": true,
       "white": {"username": "opponent2", "result": "win", "rating": 3100},
       "black": {"username": "hikaru", "result": "checkmated", "rating": 3440}
     }
@@ -82,7 +99,11 @@ const fakeLeaderboardsJSON = `{
      "country": "https://api.chess.com/pub/country/NO",
      "url": "https://www.chess.com/member/magnuscarlsen"}
   ],
-  "live_blitz": [],
+  "live_blitz": [
+    {"player_id": 15448422, "username": "hikaru", "score": 3395, "title": "GM",
+     "country": "https://api.chess.com/pub/country/US",
+     "url": "https://www.chess.com/member/hikaru"}
+  ],
   "live_rapid": [],
   "live_chess960": [],
   "daily": [],
@@ -124,20 +145,17 @@ func TestGetPlayerParsesProfile(t *testing.T) {
 	if p.Username != "hikaru" {
 		t.Errorf("Username = %q, want hikaru", p.Username)
 	}
+	if p.Name != "Hikaru Nakamura" {
+		t.Errorf("Name = %q, want Hikaru Nakamura", p.Name)
+	}
 	if p.Title != "GM" {
 		t.Errorf("Title = %q, want GM", p.Title)
 	}
 	if p.Followers != 1395650 {
 		t.Errorf("Followers = %d, want 1395650", p.Followers)
 	}
-	if p.PlayerID != 15448422 {
-		t.Errorf("PlayerID = %d, want 15448422", p.PlayerID)
-	}
-	if p.CountryCode != "US" {
-		t.Errorf("CountryCode = %q, want US (extracted from URL)", p.CountryCode)
-	}
-	if p.Location != "USA" {
-		t.Errorf("Location = %q, want USA", p.Location)
+	if p.Country != "US" {
+		t.Errorf("Country = %q, want US (extracted from URL)", p.Country)
 	}
 	if p.URL != "https://www.chess.com/member/hikaru" {
 		t.Errorf("URL = %q", p.URL)
@@ -164,28 +182,60 @@ func TestGetStatsParsesRatings(t *testing.T) {
 	if s.RapidRating != 2900 {
 		t.Errorf("RapidRating = %d, want 2900", s.RapidRating)
 	}
-	if s.DailyRating != 2500 {
-		t.Errorf("DailyRating = %d, want 2500", s.DailyRating)
+	if s.TacticsRating != 3200 {
+		t.Errorf("TacticsRating = %d, want 3200", s.TacticsRating)
 	}
 	if s.BulletWins != 12345 {
 		t.Errorf("BulletWins = %d, want 12345", s.BulletWins)
 	}
-	if s.BulletLosses != 1234 {
-		t.Errorf("BulletLosses = %d, want 1234", s.BulletLosses)
+	if s.BlitzWins != 20000 {
+		t.Errorf("BlitzWins = %d, want 20000", s.BlitzWins)
 	}
-	if s.BulletDraws != 456 {
-		t.Errorf("BulletDraws = %d, want 456", s.BulletDraws)
+	if s.RapidWins != 1000 {
+		t.Errorf("RapidWins = %d, want 1000", s.RapidWins)
 	}
 }
 
-func TestGetGamesParsesMonth(t *testing.T) {
+func TestGetGamesAutoDetectsMonth(t *testing.T) {
+	var lastPath string
+	var tsURL string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lastPath = r.URL.Path
+		if strings.Contains(r.URL.Path, "archives") {
+			_, _ = fmt.Fprintf(w, fakeArchivesJSONTmpl, tsURL, tsURL, tsURL)
+			return
+		}
+		_, _ = fmt.Fprint(w, fakeGamesJSON)
+	}))
+	defer ts.Close()
+	tsURL = ts.URL
+
+	cfg := chesscom.DefaultConfig()
+	cfg.BaseURL = ts.URL
+	cfg.Rate = 0
+	c := chesscom.NewClient(cfg)
+
+	games, err := c.GetGames(context.Background(), "hikaru", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(games) != 2 {
+		t.Fatalf("want 2 games, got %d", len(games))
+	}
+	// last fetched path should be the most-recent archive month
+	if !strings.Contains(lastPath, "2026/06") {
+		t.Errorf("last fetched path = %q, want to contain 2026/06", lastPath)
+	}
+}
+
+func TestGetGamesParsesFields(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, fakeGamesJSON)
 	}))
 	defer ts.Close()
 
 	c := newTestClient(ts)
-	games, err := c.GetGames(context.Background(), "hikaru", 2026, 6, 0)
+	games, err := c.GetGames(context.Background(), "hikaru", "2026/06", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,31 +243,31 @@ func TestGetGamesParsesMonth(t *testing.T) {
 		t.Fatalf("want 2 games, got %d", len(games))
 	}
 	g0 := games[0]
-	if g0.WhiteUsername != "hikaru" {
-		t.Errorf("WhiteUsername = %q, want hikaru", g0.WhiteUsername)
+	if g0.White != "hikaru" {
+		t.Errorf("White = %q, want hikaru", g0.White)
 	}
 	if g0.WhiteRating != 3443 {
 		t.Errorf("WhiteRating = %d, want 3443", g0.WhiteRating)
 	}
-	if g0.WhiteResult != "win" {
-		t.Errorf("WhiteResult = %q, want win", g0.WhiteResult)
+	if g0.Result != "win" {
+		t.Errorf("Result = %q, want win", g0.Result)
 	}
-	if g0.BlackResult != "resigned" {
-		t.Errorf("BlackResult = %q, want resigned", g0.BlackResult)
+	if g0.TimeClass != "bullet" {
+		t.Errorf("TimeClass = %q, want bullet", g0.TimeClass)
 	}
-	if g0.TimeControl != "60" {
-		t.Errorf("TimeControl = %q, want 60", g0.TimeControl)
+	if !g0.Rated {
+		t.Errorf("Rated = false, want true")
 	}
 }
 
-func TestGetGamesParsesMonthWithLimit(t *testing.T) {
+func TestGetGamesLimit(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, fakeGamesJSON)
 	}))
 	defer ts.Close()
 
 	c := newTestClient(ts)
-	games, err := c.GetGames(context.Background(), "hikaru", 2026, 6, 1)
+	games, err := c.GetGames(context.Background(), "hikaru", "2026/06", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,19 +276,19 @@ func TestGetGamesParsesMonthWithLimit(t *testing.T) {
 	}
 }
 
-func TestGetLeaderboardParsesEntries(t *testing.T) {
+func TestGetLeaderboardBlitz(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, fakeLeaderboardsJSON)
 	}))
 	defer ts.Close()
 
 	c := newTestClient(ts)
-	entries, err := c.GetLeaderboard(context.Background(), "live_bullet")
+	entries, err := c.GetLeaderboard(context.Background(), "blitz", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("want 2 entries, got %d", len(entries))
+	if len(entries) != 1 {
+		t.Fatalf("want 1 blitz entry, got %d", len(entries))
 	}
 	e0 := entries[0]
 	if e0.Rank != 1 {
@@ -247,11 +297,24 @@ func TestGetLeaderboardParsesEntries(t *testing.T) {
 	if e0.Username != "hikaru" {
 		t.Errorf("Username = %q, want hikaru", e0.Username)
 	}
-	if e0.Score != 3443 {
-		t.Errorf("Score = %d, want 3443", e0.Score)
+	if e0.Rating != 3395 {
+		t.Errorf("Rating = %d, want 3395", e0.Rating)
 	}
-	if e0.CountryCode != "US" {
-		t.Errorf("CountryCode = %q, want US (extracted from URL)", e0.CountryCode)
+}
+
+func TestGetLeaderboardBulletLimit(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, fakeLeaderboardsJSON)
+	}))
+	defer ts.Close()
+
+	c := newTestClient(ts)
+	entries, err := c.GetLeaderboard(context.Background(), "bullet", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("want 1 entry (limit=1), got %d", len(entries))
 	}
 }
 
